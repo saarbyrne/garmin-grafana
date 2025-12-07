@@ -1,0 +1,23 @@
+{
+  "name": "garmin-n8n-auth",
+  "version": "1.0.0",
+  "description": "Garmin Connect authentication module for n8n workflows",
+  "main": "garmin-auth.js",
+  "scripts": {
+    "test": "node test-garmin-connection.js"
+  },
+  "keywords": [
+    "garmin",
+    "authentication",
+    "n8n",
+    "oauth",
+    "garmin-connect"
+  ],
+  "author": "",
+  "license": "MIT",
+  "engines": {
+    "node": ">=16.0.0"
+  },
+  "dependencies": {},
+  "devDependencies": {}
+}

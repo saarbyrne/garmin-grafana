@@ -1,0 +1,92 @@
+========================================
+FIXED N8N WORKFLOW - FILES GUIDE
+========================================
+
+📂 WHERE TO FIND EVERYTHING:
+/Users/saarbyrne/Documents/GitHub/garmin-grafana/n8n-agent/
+
+========================================
+✅ FILES YOU NEED (Start Here!)
+========================================
+
+1. 🎯 WORKFLOW FILE (Import this!)
+   → workflow/n8n-workflow-FIXED.json
+   ✓ The actual n8n workflow
+   ✓ Import this into n8n to fix your issues
+   ✓ Ready to use, just add credentials
+
+2. ⚡ QUICK START (5 Minutes)
+   → QUICK_START_GUIDE.md
+   ✓ Fast setup instructions
+   ✓ No extra details, just steps
+   ✓ Read this first!
+
+3. 📖 DETAILED SETUP (Full Guide)
+   → SETUP_INSTRUCTIONS_FIXED.md
+   ✓ Complete setup guide
+   ✓ Troubleshooting section
+   ✓ Customization options
+   ✓ Read if Quick Start isn't enough
+
+4. 📋 OVERVIEW (What's Fixed)
+   → README_FIXED.md
+   ✓ Explains what was wrong
+   ✓ How the fix works
+   ✓ Architecture comparison
+   ✓ Read to understand the changes
+
+========================================
+❌ FILES YOU CAN DELETE (Old/Broken)
+========================================
+
+These are from the old broken workflow:
+
+→ workflow/n8n-workflow.json
+→ workflow/n8n-workflow-v2.json
+→ workflow/n8n-workflow-v3.json
+→ scripts/garmin-auth.js
+→ scripts/test-garmin-connection.js
+
+You don't need these anymore!
+
+========================================
+📝 SETUP ORDER (Recommended)
+========================================
+
+1. Read: QUICK_START_GUIDE.md (5 min)
+2. Import: workflow/n8n-workflow-FIXED.json
+3. Add credentials (Claude API + SMTP)
+4. Test manually (click Execute Workflow)
+5. Activate schedule (toggle Active)
+6. Done! ✅
+
+If you have issues:
+→ Read: SETUP_INSTRUCTIONS_FIXED.md
+→ Check troubleshooting section
+
+========================================
+🎯 YOUR NEXT STEP
+========================================
+
+Open this file in n8n:
+→ QUICK_START_GUIDE.md
+
+Then import this workflow:
+→ workflow/n8n-workflow-FIXED.json
+
+That's literally it! 🚀
+
+========================================
+💡 REMEMBER
+========================================
+
+✅ ONE email (not 3)
+✅ FULL data (from InfluxDB)
+✅ NO token management
+✅ 3x CHEAPER API costs
+✅ SIMPLER workflow
+
+Old workflow = Broken ❌
+New workflow = Fixed ✅
+
+========================================

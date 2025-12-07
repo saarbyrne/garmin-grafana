@@ -1,0 +1,231 @@
+{
+  "name": "Garmin Weekly Review - InfluxDB Direct (FIXED)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * 0"
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Schedule: Every Sunday 9AM",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300],
+      "notes": "Triggers every Sunday at 9:00 AM"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Calculate past 7 days date range\nconst now = new Date();\nconst sevenDaysAgo = new Date(now.getTime() - (7 * 24 * 60 * 60 * 1000));\n\nreturn {\n  startDate: sevenDaysAgo.toISOString().split('T')[0],\n  endDate: now.toISOString().split('T')[0],\n  startTime: sevenDaysAgo.toISOString(),\n  endTime: now.toISOString()\n};"
+      },
+      "id": "calculate-dates",
+      "name": "Calculate Date Range",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300],
+      "notes": "Calculates 7-day date range for queries"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://influxdb:8086/query",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "db",
+              "value": "GarminStats"
+            },
+            {
+              "name": "q",
+              "value": "=SELECT * FROM \"ActivitySummary\" WHERE time >= '{{ $node['Calculate Date Range'].json.startTime }}' AND time <= '{{ $node['Calculate Date Range'].json.endTime }}'"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "query-activities",
+      "name": "Query Activities from InfluxDB",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 180],
+      "notes": "Fetches activity data from InfluxDB"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://influxdb:8086/query",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "db",
+              "value": "GarminStats"
+            },
+            {
+              "name": "q",
+              "value": "=SELECT * FROM \"SleepSummary\" WHERE time >= '{{ $node['Calculate Date Range'].json.startTime }}' AND time <= '{{ $node['Calculate Date Range'].json.endTime }}'"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "query-sleep",
+      "name": "Query Sleep from InfluxDB",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 300],
+      "notes": "Fetches sleep data from InfluxDB"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://influxdb:8086/query",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "db",
+              "value": "GarminStats"
+            },
+            {
+              "name": "q",
+              "value": "=SELECT * FROM \"DailyStats\" WHERE time >= '{{ $node['Calculate Date Range'].json.startTime }}' AND time <= '{{ $node['Calculate Date Range'].json.endTime }}'"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "query-daily",
+      "name": "Query Daily Stats from InfluxDB",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 420],
+      "notes": "Fetches daily metrics from InfluxDB"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Transform InfluxDB data into clean format for Claude\nconst activitiesNode = $node['Query Activities from InfluxDB'];\nconst sleepNode = $node['Query Sleep from InfluxDB'];\nconst dailyNode = $node['Query Daily Stats from InfluxDB'];\nconst dateRange = $node['Calculate Date Range'].json;\n\n// Helper to parse InfluxDB results\nfunction parseInfluxResults(results) {\n  if (!results || !results.results || !results.results[0] || !results.results[0].series) {\n    return [];\n  }\n  const series = results.results[0].series[0];\n  if (!series || !series.values) return [];\n  \n  const columns = series.columns;\n  return series.values.map(row => {\n    const obj = {};\n    columns.forEach((col, idx) => {\n      obj[col] = row[idx];\n    });\n    return obj;\n  });\n}\n\n// Parse each dataset\nconst activities = parseInfluxResults(activitiesNode.json);\nconst sleep = parseInfluxResults(sleepNode.json);\nconst daily = parseInfluxResults(dailyNode.json);\n\n// Transform activities\nconst transformedActivities = activities.map(a => ({\n  name: a.activityName || 'Activity',\n  type: a.activityType || 'Unknown',\n  date: a.time,\n  duration_minutes: Math.round((a.elapsedDuration || 0) / 60),\n  distance_km: ((a.distance || 0) / 1000).toFixed(2),\n  avg_heart_rate: a.averageHR || null,\n  max_heart_rate: a.maxHR || null,\n  calories: a.calories || null,\n  elevation_gain: a.elevationGain || null\n}));\n\n// Transform sleep\nconst transformedSleep = sleep.map(s => ({\n  date: s.time,\n  total_sleep_hours: ((s.sleepTimeSeconds || 0) / 3600).toFixed(1),\n  deep_sleep_hours: ((s.deepSleepSeconds || 0) / 3600).toFixed(1),\n  light_sleep_hours: ((s.lightSleepSeconds || 0) / 3600).toFixed(1),\n  rem_sleep_hours: ((s.remSleepSeconds || 0) / 3600).toFixed(1),\n  awake_hours: ((s.awakeSleepSeconds || 0) / 3600).toFixed(1),\n  sleep_score: s.sleepScore || null,\n  avg_hrv: s.avgOvernightHrv || null,\n  body_battery_change: s.bodyBatteryChange || null,\n  resting_hr: s.restingHeartRate || null\n}));\n\n// Transform daily stats\nconst transformedDaily = daily.map(d => ({\n  date: d.time,\n  steps: d.totalSteps || 0,\n  distance_km: ((d.totalDistanceMeters || 0) / 1000).toFixed(2),\n  active_calories: d.activeKilocalories || 0,\n  resting_hr: d.restingHeartRate || null,\n  body_battery_high: d.bodyBatteryHighestValue || null,\n  body_battery_low: d.bodyBatteryLowestValue || null,\n  avg_stress: d.avgStressLevel || null\n}));\n\n// Calculate aggregates\nconst totalDistance = transformedActivities.reduce((sum, a) => sum + parseFloat(a.distance_km || 0), 0);\nconst totalDuration = transformedActivities.reduce((sum, a) => sum + (a.duration_minutes || 0), 0);\nconst totalCalories = transformedActivities.reduce((sum, a) => sum + (a.calories || 0), 0);\nconst totalSleep = transformedSleep.reduce((sum, s) => sum + parseFloat(s.total_sleep_hours || 0), 0);\nconst avgSleepScore = transformedSleep.reduce((sum, s) => sum + (s.sleep_score || 0), 0) / (transformedSleep.length || 1);\nconst avgRestingHr = transformedSleep.reduce((sum, s) => sum + (s.resting_hr || 0), 0) / (transformedSleep.length || 1);\nconst totalSteps = transformedDaily.reduce((sum, d) => sum + (d.steps || 0), 0);\n\nreturn {\n  activities: transformedActivities,\n  sleep: transformedSleep,\n  daily: transformedDaily,\n  aggregates: {\n    total_workouts: transformedActivities.length,\n    total_distance_km: totalDistance.toFixed(2),\n    total_duration_hours: (totalDuration / 60).toFixed(1),\n    total_calories: Math.round(totalCalories),\n    avg_sleep_hours: (totalSleep / (transformedSleep.length || 1)).toFixed(1),\n    avg_sleep_score: Math.round(avgSleepScore),\n    avg_resting_hr: Math.round(avgRestingHr),\n    total_steps: totalSteps\n  },\n  week_start: dateRange.startDate,\n  week_end: dateRange.endDate\n};"
+      },
+      "id": "transform-data",
+      "name": "Transform InfluxDB Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [920, 300],
+      "notes": "Converts InfluxDB format to clean structured data"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Build Claude prompt from transformed data\nconst data = $input.first().json;\n\nconst systemPrompt = `You are an expert fitness coach analyzing Garmin workout data. Provide personalized insights and training recommendations.`;\n\nconst userPrompt = `# Weekly Workout Analysis\n\n## Period: ${data.week_start} to ${data.week_end}\n\n## Weekly Summary\n- Workouts: ${data.aggregates.total_workouts}\n- Distance: ${data.aggregates.total_distance_km} km\n- Duration: ${data.aggregates.total_duration_hours} hours\n- Calories: ${data.aggregates.total_calories}\n- Steps: ${data.aggregates.total_steps}\n- Avg Sleep: ${data.aggregates.avg_sleep_hours}h (Score: ${data.aggregates.avg_sleep_score}/100)\n- Avg Resting HR: ${data.aggregates.avg_resting_hr} bpm\n\n## Activities\n${data.activities.length > 0 ? data.activities.map((a, i) => `${i+1}. ${a.name} (${a.type})\n   - Date: ${a.date}\n   - Duration: ${a.duration_minutes} min\n   - Distance: ${a.distance_km} km\n   - Avg HR: ${a.avg_heart_rate || 'N/A'} bpm\n   - Calories: ${a.calories || 'N/A'}`).join('\\n\\n') : 'No activities recorded'}\n\n## Sleep Data\n${data.sleep.length > 0 ? data.sleep.map(s => `- ${s.date}: ${s.total_sleep_hours}h (Deep: ${s.deep_sleep_hours}h, REM: ${s.rem_sleep_hours}h, Light: ${s.light_sleep_hours}h) | Score: ${s.sleep_score}/100`).join('\\n') : 'No sleep data'}\n\n## Daily Metrics\n${data.daily.length > 0 ? data.daily.map(d => `- ${d.date}: ${d.steps} steps, ${d.active_calories} cal, Body Battery: ${d.body_battery_low}-${d.body_battery_high}`).join('\\n') : 'No daily data'}\n\n## Please provide:\n1. **Performance Summary** - Overall weekly assessment\n2. **Recovery Analysis** - Sleep quality and readiness\n3. **Training Plan** - Specific recommendations for next week\n4. **Key Insights** - Notable patterns or concerns\n\nFormat response in clear markdown sections.`;\n\nreturn {\n  systemPrompt,\n  userPrompt,\n  model: 'claude-sonnet-4-20250514',\n  maxTokens: 4000\n};"
+      },
+      "id": "build-prompt",
+      "name": "Build Claude Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1140, 300],
+      "notes": "Creates AI analysis prompt"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "anthropicApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            },
+            {
+              "name": "content-type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { \"model\": $json.model, \"max_tokens\": $json.maxTokens, \"system\": $json.systemPrompt, \"messages\": [{ \"role\": \"user\", \"content\": $json.userPrompt }] } }}",
+        "options": {}
+      },
+      "id": "call-claude",
+      "name": "Call Claude API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1360, 300],
+      "credentials": {},
+      "notes": "Sends to Claude for AI analysis"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Format Claude response as email\nconst response = $input.first().json;\nconst analysis = response.content[0].text;\nconst garminData = $node['Transform InfluxDB Data'].json;\n\n// Convert markdown to simple HTML\nconst htmlContent = analysis\n  .replace(/^### (.*)$/gim, '<h3>$1</h3>')\n  .replace(/^## (.*)$/gim, '<h2>$1</h2>')\n  .replace(/^# (.*)$/gim, '<h1>$1</h1>')\n  .replace(/\\*\\*(.+?)\\*\\*/g, '<strong>$1</strong>')\n  .replace(/\\*(.+?)\\*/g, '<em>$1</em>')\n  .replace(/^- (.+)$/gim, '<li>$1</li>')\n  .replace(/\\n\\n/g, '</p><p>')\n  .replace(/\\n/g, '<br>');\n\nconst styledHtml = `\n<!DOCTYPE html>\n<html>\n<head>\n  <style>\n    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; line-height: 1.6; color: #333; }\n    .container { max-width: 800px; margin: 0 auto; padding: 20px; }\n    h1 { color: #1a73e8; border-bottom: 3px solid #1a73e8; padding-bottom: 10px; }\n    h2 { color: #ea4335; margin-top: 30px; }\n    h3 { color: #34a853; }\n    li { margin: 5px 0; }\n    strong { color: #000; }\n  </style>\n</head>\n<body>\n  <div class=\"container\">\n    <h1>📊 Your Weekly Garmin Review</h1>\n    <p><strong>Period:</strong> ${garminData.week_start} to ${garminData.week_end}</p>\n    <hr>\n    ${htmlContent}\n    <hr>\n    <p style=\"color: #666; font-size: 12px;\">Generated automatically from your Garmin data via n8n + Claude AI</p>\n  </div>\n</body>\n</html>\n`;\n\nreturn {\n  subject: `🏃 Weekly Review: ${garminData.week_start} to ${garminData.week_end}`,\n  htmlBody: styledHtml,\n  plainText: analysis\n};"
+      },
+      "id": "format-email",
+      "name": "Format Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1580, 300],
+      "notes": "Creates formatted email from analysis"
+    },
+    {
+      "parameters": {
+        "fromEmail": "your_email@gmail.com",
+        "toEmail": "your_email@gmail.com",
+        "subject": "={{ $json.subject }}",
+        "emailType": "html",
+        "message": "={{ $json.htmlBody }}",
+        "options": {}
+      },
+      "id": "send-email",
+      "name": "Send Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [1800, 300],
+      "credentials": {},
+      "notes": "Sends ONE email with complete report"
+    }
+  ],
+  "connections": {
+    "Schedule: Every Sunday 9AM": {
+      "main": [[{"node": "Calculate Date Range", "type": "main", "index": 0}]]
+    },
+    "Calculate Date Range": {
+      "main": [[
+        {"node": "Query Activities from InfluxDB", "type": "main", "index": 0},
+        {"node": "Query Sleep from InfluxDB", "type": "main", "index": 0},
+        {"node": "Query Daily Stats from InfluxDB", "type": "main", "index": 0}
+      ]]
+    },
+    "Query Activities from InfluxDB": {
+      "main": [[{"node": "Transform InfluxDB Data", "type": "main", "index": 0}]]
+    },
+    "Query Sleep from InfluxDB": {
+      "main": [[{"node": "Transform InfluxDB Data", "type": "main", "index": 0}]]
+    },
+    "Query Daily Stats from InfluxDB": {
+      "main": [[{"node": "Transform InfluxDB Data", "type": "main", "index": 0}]]
+    },
+    "Transform InfluxDB Data": {
+      "main": [[{"node": "Build Claude Prompt", "type": "main", "index": 0}]]
+    },
+    "Build Claude Prompt": {
+      "main": [[{"node": "Call Claude API", "type": "main", "index": 0}]]
+    },
+    "Call Claude API": {
+      "main": [[{"node": "Format Email", "type": "main", "index": 0}]]
+    },
+    "Format Email": {
+      "main": [[{"node": "Send Email", "type": "main", "index": 0}]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}

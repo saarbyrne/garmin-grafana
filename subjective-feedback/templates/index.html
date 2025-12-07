@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Training Feedback - Garmin Grafana</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .container {
+            background: white;
+            border-radius: 16px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            max-width: 600px;
+            width: 100%;
+            padding: 40px;
+        }
+
+        h1 {
+            color: #333;
+            margin-bottom: 10px;
+            font-size: 28px;
+        }
+
+        .subtitle {
+            color: #666;
+            margin-bottom: 30px;
+            font-size: 14px;
+        }
+
+        .form-group {
+            margin-bottom: 25px;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 8px;
+            color: #444;
+            font-weight: 500;
+            font-size: 14px;
+        }
+
+        input[type="date"],
+        textarea {
+            width: 100%;
+            padding: 12px;
+            border: 2px solid #e0e0e0;
+            border-radius: 8px;
+            font-size: 14px;
+            transition: border-color 0.3s;
+        }
+
+        input[type="date"]:focus,
+        textarea:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+
+        textarea {
+            resize: vertical;
+            min-height: 80px;
+            font-family: inherit;
+        }
+
+        .slider-group {
+            margin-bottom: 25px;
+        }
+
+        .slider-label {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+
+        .slider-label span {
+            font-weight: 500;
+            color: #444;
+            font-size: 14px;
+        }
+
+        .slider-value {
+            background: #667eea;
+            color: white;
+            padding: 4px 12px;
+            border-radius: 12px;
+            font-size: 13px;
+            font-weight: 600;
+            min-width: 30px;
+            text-align: center;
+        }
+
+        input[type="range"] {
+            width: 100%;
+            height: 6px;
+            border-radius: 3px;
+            background: #e0e0e0;
+            outline: none;
+            -webkit-appearance: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: #667eea;
+            cursor: pointer;
+            transition: transform 0.2s;
+        }
+
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.2);
+        }
+
+        input[type="range"]::-moz-range-thumb {
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: #667eea;
+            cursor: pointer;
+            border: none;
+            transition: transform 0.2s;
+        }
+
+        input[type="range"]::-moz-range-thumb:hover {
+            transform: scale(1.2);
+        }
+
+        .scale-labels {
+            display: flex;
+            justify-content: space-between;
+            margin-top: 5px;
+            font-size: 11px;
+            color: #888;
+        }
+
+        button {
+            width: 100%;
+            padding: 14px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px rgba(102, 126, 234, 0.4);
+        }
+
+        button:active {
+            transform: translateY(0);
+        }
+
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .message {
+            margin-top: 20px;
+            padding: 12px;
+            border-radius: 8px;
+            text-align: center;
+            font-size: 14px;
+            display: none;
+        }
+
+        .message.success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+
+        .message.error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+
+        .recent-entries {
+            margin-top: 30px;
+            padding-top: 30px;
+            border-top: 2px solid #e0e0e0;
+        }
+
+        .recent-entries h2 {
+            font-size: 18px;
+            color: #333;
+            margin-bottom: 15px;
+        }
+
+        .entry {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 10px;
+            border-left: 4px solid #667eea;
+        }
+
+        .entry-date {
+            font-weight: 600;
+            color: #667eea;
+            margin-bottom: 5px;
+        }
+
+        .entry-metrics {
+            font-size: 13px;
+            color: #666;
+            margin-bottom: 5px;
+        }
+
+        .entry-notes {
+            font-size: 13px;
+            color: #444;
+            font-style: italic;
+        }
+
+        @media (max-width: 640px) {
+            .container {
+                padding: 25px;
+            }
+
+            h1 {
+                font-size: 24px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Training Feedback</h1>
+        <p class="subtitle">Add subjective notes to help guide your AI training plan</p>
+
+        <form id="feedbackForm">
+            <div class="form-group">
+                <label for="date">Date *</label>
+                <input type="date" id="date" name="date" required>
+            </div>
+
+            <div class="slider-group">
+                <div class="slider-label">
+                    <span>Soreness Level</span>
+                    <span class="slider-value" id="soreness-value">5</span>
+                </div>
+                <input type="range" id="soreness_level" name="soreness_level" min="1" max="10" value="5" oninput="updateSlider('soreness', this.value)">
+                <div class="scale-labels">
+                    <span>No Pain</span>
+                    <span>Very Sore</span>
+                </div>
+            </div>
+
+            <div class="slider-group">
+                <div class="slider-label">
+                    <span>Stress Level</span>
+                    <span class="slider-value" id="stress-value">5</span>
+                </div>
+                <input type="range" id="stress_level" name="stress_level" min="1" max="10" value="5" oninput="updateSlider('stress', this.value)">
+                <div class="scale-labels">
+                    <span>Relaxed</span>
+                    <span>Very Stressed</span>
+                </div>
+            </div>
+
+            <div class="slider-group">
+                <div class="slider-label">
+                    <span>Motivation</span>
+                    <span class="slider-value" id="motivation-value">5</span>
+                </div>
+                <input type="range" id="motivation" name="motivation" min="1" max="10" value="5" oninput="updateSlider('motivation', this.value)">
+                <div class="scale-labels">
+                    <span>Not Motivated</span>
+                    <span>Very Motivated</span>
+                </div>
+            </div>
+
+            <div class="slider-group">
+                <div class="slider-label">
+                    <span>Sleep Quality (Perceived)</span>
+                    <span class="slider-value" id="sleep-value">5</span>
+                </div>
+                <input type="range" id="sleep_quality" name="sleep_quality" min="1" max="10" value="5" oninput="updateSlider('sleep', this.value)">
+                <div class="scale-labels">
+                    <span>Poor</span>
+                    <span>Excellent</span>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label for="training_notes">Training Notes</label>
+                <textarea id="training_notes" name="training_notes" placeholder="How did your workouts feel? Any PR's or struggles?"></textarea>
+            </div>
+
+            <div class="form-group">
+                <label for="injury_notes">Injury/Pain Notes</label>
+                <textarea id="injury_notes" name="injury_notes" placeholder="Any injuries, pains, or areas of concern?"></textarea>
+            </div>
+
+            <div class="form-group">
+                <label for="other_notes">Other Notes</label>
+                <textarea id="other_notes" name="other_notes" placeholder="Work stress, life events, nutrition changes, etc."></textarea>
+            </div>
+
+            <button type="submit" id="submitBtn">Submit Feedback</button>
+        </form>
+
+        <div id="message" class="message"></div>
+
+        <div class="recent-entries">
+            <h2>Recent Entries</h2>
+            <div id="recentEntries">Loading...</div>
+        </div>
+    </div>
+
+    <script>
+        // Set today's date as default
+        document.getElementById('date').valueAsDate = new Date();
+
+        // Update slider value displays
+        function updateSlider(name, value) {
+            document.getElementById(name + '-value').textContent = value;
+        }
+
+        // Load recent entries
+        async function loadRecent() {
+            try {
+                const response = await fetch('/recent');
+                const data = await response.json();
+
+                const container = document.getElementById('recentEntries');
+
+                if (data.success && data.entries.length > 0) {
+                    container.innerHTML = data.entries.map(entry => `
+                        <div class="entry">
+                            <div class="entry-date">${new Date(entry.time).toLocaleDateString()}</div>
+                            <div class="entry-metrics">
+                                Soreness: ${entry.soreness_level}/10 |
+                                Stress: ${entry.stress_level}/10 |
+                                Motivation: ${entry.motivation}/10 |
+                                Sleep: ${entry.sleep_quality_perceived}/10
+                            </div>
+                            ${entry.training_notes ? `<div class="entry-notes">${entry.training_notes}</div>` : ''}
+                        </div>
+                    `).join('');
+                } else {
+                    container.innerHTML = '<p style="color: #888; font-size: 14px;">No recent entries</p>';
+                }
+            } catch (error) {
+                console.error('Error loading recent entries:', error);
+                document.getElementById('recentEntries').innerHTML = '<p style="color: #888; font-size: 14px;">Could not load entries</p>';
+            }
+        }
+
+        // Load recent entries on page load
+        loadRecent();
+
+        // Handle form submission
+        document.getElementById('feedbackForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+
+            const submitBtn = document.getElementById('submitBtn');
+            const messageDiv = document.getElementById('message');
+
+            // Disable button during submission
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Submitting...';
+
+            // Collect form data
+            const formData = {
+                date: document.getElementById('date').value,
+                overall_feeling: 5,  // Not collected, default value
+                energy_level: 5,     // Not collected, default value
+                fatigue_level: 5,    // Not collected, default value
+                soreness_level: document.getElementById('soreness_level').value,
+                stress_level: document.getElementById('stress_level').value,
+                motivation: document.getElementById('motivation').value,
+                sleep_quality: document.getElementById('sleep_quality').value,
+                training_notes: document.getElementById('training_notes').value,
+                injury_notes: document.getElementById('injury_notes').value,
+                other_notes: document.getElementById('other_notes').value
+            };
+
+            try {
+                const response = await fetch('/submit', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify(formData)
+                });
+
+                const data = await response.json();
+
+                if (data.success) {
+                    messageDiv.textContent = data.message;
+                    messageDiv.className = 'message success';
+                    messageDiv.style.display = 'block';
+
+                    // Reset form
+                    document.getElementById('feedbackForm').reset();
+                    document.getElementById('date').valueAsDate = new Date();
+
+                    // Reset all sliders to 5
+                    ['soreness', 'stress', 'motivation', 'sleep'].forEach(name => {
+                        updateSlider(name, 5);
+                    });
+
+                    // Reload recent entries
+                    setTimeout(loadRecent, 500);
+                } else {
+                    messageDiv.textContent = 'Error: ' + data.error;
+                    messageDiv.className = 'message error';
+                    messageDiv.style.display = 'block';
+                }
+            } catch (error) {
+                messageDiv.textContent = 'Error submitting feedback: ' + error.message;
+                messageDiv.className = 'message error';
+                messageDiv.style.display = 'block';
+            } finally {
+                submitBtn.disabled = false;
+                submitBtn.textContent = 'Submit Feedback';
+
+                // Hide message after 5 seconds
+                setTimeout(() => {
+                    messageDiv.style.display = 'none';
+                }, 5000);
+            }
+        });
+    </script>
+</body>
+</html>

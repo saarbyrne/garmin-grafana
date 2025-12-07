@@ -1,0 +1,190 @@
+{
+  "name": "SnC Weekly - Manual Trigger",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "90a18c4d-6af6-4acc-855c-0c9aad200e54",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -1456,
+        320
+      ],
+      "notes": "Click 'Test Workflow' or 'Execute Workflow' to run manually"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Calculate past 7 days date range\nconst now = new Date();\nconst sevenDaysAgo = new Date(now.getTime() - (7 * 24 * 60 * 60 * 1000));\n\nreturn {\n  startDate: sevenDaysAgo.toISOString().split('T')[0],\n  endDate: now.toISOString().split('T')[0],\n  startTime: sevenDaysAgo.toISOString(),\n  endTime: now.toISOString()\n};"
+      },
+      "id": "d17746b4-df09-4670-9648-e0dc6b80abdc",
+      "name": "Calculate Date Range",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1232,
+        320
+      ],
+      "notes": "Calculates 7-day date range for queries"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://172.19.0.3:8086/query",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "db",
+              "value": "GarminStats"
+            },
+            {
+              "name": "q",
+              "value": "=SELECT * FROM \"ActivitySummary\" WHERE time >= '{{ $node['Calculate Date Range'].json.startTime }}' AND time <= '{{ $node['Calculate Date Range'].json.endTime }}'"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "fc4110aa-36f8-4857-9293-8d1b2059c138",
+      "name": "Query Activities from InfluxDB",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -1008,
+        192
+      ],
+      "notes": "Fetches activity data from InfluxDB"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://172.19.0.3:8086/query",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "db",
+              "value": "GarminStats"
+            },
+            {
+              "name": "q",
+              "value": "=SELECT * FROM \"SleepSummary\" WHERE time >= '{{ $node['Calculate Date Range'].json.startTime }}' AND time <= '{{ $node['Calculate Date Range'].json.endTime }}'"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a2d9aa79-3695-4b0f-acd9-f2f120e60f67",
+      "name": "Query Sleep from InfluxDB",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -1008,
+        320
+      ],
+      "notes": "Fetches sleep data from InfluxDB"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://172.19.0.3:8086/query",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "db",
+              "value": "GarminStats"
+            },
+            {
+              "name": "q",
+              "value": "=SELECT * FROM \"DailyStats\" WHERE time >= '{{ $node['Calculate Date Range'].json.startTime }}' AND time <= '{{ $node['Calculate Date Range'].json.endTime }}'"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "36abf420-ffe9-4483-a646-eeda81a826a3",
+      "name": "Query Daily Stats from InfluxDB",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -1008,
+        432
+      ],
+      "notes": "Fetches daily metrics from InfluxDB"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://172.19.0.3:8086/query",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "db",
+              "value": "GarminStats"
+            },
+            {
+              "name": "q",
+              "value": "=SELECT * FROM \"SubjectiveFeedback\" WHERE time >= '{{ $node['Calculate Date Range'].json.startTime }}' AND time <= '{{ $node['Calculate Date Range'].json.endTime }}' ORDER BY time DESC"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "subjective-feedback-query-node",
+      "name": "Query Subjective Feedback from InfluxDB",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -1008,
+        544
+      ],
+      "notes": "Fetches subjective feedback from user"
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Calculate Date Range",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate Date Range": {
+      "main": [
+        [
+          {
+            "node": "Query Activities from InfluxDB",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Query Sleep from InfluxDB",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Query Daily Stats from InfluxDB",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Query Subjective Feedback from InfluxDB",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

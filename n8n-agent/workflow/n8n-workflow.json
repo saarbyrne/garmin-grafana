@@ -1,0 +1,398 @@
+{
+  "name": "Garmin Weekly Workout Review & Training Plan",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * 0"
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [250, 300],
+      "webhookId": "",
+      "notes": "Runs every Sunday at 9:00 AM. Adjust cron expression for different schedule."
+    },
+    {
+      "parameters": {
+        "jsCode": "// Calculate date range for the past 7 days\nconst today = new Date();\nconst sevenDaysAgo = new Date(today.getTime() - (7 * 24 * 60 * 60 * 1000));\n\n// Format dates as YYYY-MM-DD\nconst formatDate = (date) => {\n  const year = date.getFullYear();\n  const month = String(date.getMonth() + 1).padStart(2, '0');\n  const day = String(date.getDate()).padStart(2, '0');\n  return `${year}-${month}-${day}`;\n};\n\nconst startDate = formatDate(sevenDaysAgo);\nconst endDate = formatDate(today);\n\n// Create array of individual dates for looping\nconst dates = [];\nfor (let i = 0; i < 7; i++) {\n  const date = new Date(sevenDaysAgo.getTime() + (i * 24 * 60 * 60 * 1000));\n  dates.push(formatDate(date));\n}\n\nreturn {\n  startDate,\n  endDate,\n  dates,\n  dateCount: 7\n};"
+      },
+      "id": "calculate-dates",
+      "name": "Calculate Dates",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [450, 300],
+      "notes": "Calculates the past 7 days date range for fetching workout data."
+    },
+    {
+      "parameters": {
+        "jsCode": "// Load Garmin authentication tokens\nconst fs = require('fs');\nconst path = require('path');\n\n// Path to token directory (adjust if needed)\nconst tokenDir = process.env.GARMIN_TOKEN_DIR || '/Users/saarbyrne/Documents/GitHub/garmin-grafana/garminconnect-tokens';\nconst oauth2Path = path.join(tokenDir, 'oauth2_token.json');\n\ntry {\n  // Read OAuth2 token\n  const oauth2Token = JSON.parse(fs.readFileSync(oauth2Path, 'utf8'));\n  \n  // Check if token is expired\n  const expiresAt = new Date(oauth2Token.expires_at * 1000);\n  const now = new Date();\n  \n  if (now >= expiresAt) {\n    throw new Error('OAuth2 token has expired. Please re-authenticate.');\n  }\n  \n  // Return authentication data\n  return {\n    accessToken: oauth2Token.access_token,\n    tokenType: oauth2Token.token_type,\n    expiresAt: expiresAt.toISOString(),\n    headers: {\n      'Authorization': `Bearer ${oauth2Token.access_token}`,\n      'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36',\n      'Accept': 'application/json'\n    }\n  };\n} catch (error) {\n  throw new Error(`Failed to load Garmin tokens: ${error.message}`);\n}"
+      },
+      "id": "load-auth",
+      "name": "Load Garmin Auth",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [650, 300],
+      "notes": "Loads OAuth tokens from your existing garmin-fetch-data setup."
+    },
+    {
+      "parameters": {
+        "url": "https://connect.garmin.com/modern/proxy/userprofile-service/userprofile",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "httpHeaderAuth",
+        "options": {}
+      },
+      "id": "get-user-profile",
+      "name": "Get User Profile",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [850, 300],
+      "credentials": {},
+      "notes": "Fetches your Garmin user profile to get userId needed for other API calls."
+    },
+    {
+      "parameters": {
+        "url": "=https://connect.garmin.com/modern/proxy/activitylist-service/activities/search/activities?startDate={{ $json.startDate }}&endDate={{ $json.endDate }}&limit=100",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "httpHeaderAuth",
+        "options": {}
+      },
+      "id": "fetch-activities",
+      "name": "Fetch Activities",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1050, 200],
+      "credentials": {},
+      "notes": "Fetches all workout activities from the past 7 days."
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "id": "split-dates",
+      "name": "Split Into Dates",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [1050, 400],
+      "notes": "Loops through each of the 7 days to fetch sleep and daily data."
+    },
+    {
+      "parameters": {
+        "url": "=https://connect.garmin.com/modern/proxy/wellness-service/wellness/dailySleepData/{{ $node['Get User Profile'].json.profileId }}?date={{ $json.date }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "httpHeaderAuth",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "fetch-sleep",
+      "name": "Fetch Sleep Data",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1250, 350],
+      "credentials": {},
+      "notes": "Fetches sleep data for each day. neverError=true handles missing data gracefully."
+    },
+    {
+      "parameters": {
+        "url": "=https://connect.garmin.com/modern/proxy/usersummary-service/usersummary/daily/{{ $node['Get User Profile'].json.profileId }}?calendarDate={{ $json.date }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "httpHeaderAuth",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "fetch-daily-stats",
+      "name": "Fetch Daily Stats",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1250, 450],
+      "credentials": {},
+      "notes": "Fetches daily summary: steps, stress, body battery, heart rate."
+    },
+    {
+      "parameters": {},
+      "id": "aggregate-data",
+      "name": "Aggregate All Data",
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [1450, 400],
+      "notes": "Combines all fetched data into a single object for transformation."
+    },
+    {
+      "parameters": {
+        "jsCode": "// Transform raw Garmin data into structured format for Claude\nconst items = $input.all();\n\n// Extract activities\nconst activitiesNode = items.find(item => item.json.activityId !== undefined);\nconst activities = activitiesNode ? (Array.isArray(activitiesNode.json) ? activitiesNode.json : [activitiesNode.json]) : [];\n\n// Extract sleep and daily stats\nconst sleepData = [];\nconst dailyStats = [];\n\nitems.forEach(item => {\n  if (item.json.dailySleepDTO) {\n    sleepData.push(item.json);\n  }\n  if (item.json.totalSteps !== undefined) {\n    dailyStats.push(item.json);\n  }\n});\n\n// Transform activities\nconst transformedActivities = activities.map(activity => ({\n  name: activity.activityName || 'Unnamed Activity',\n  type: activity.activityType?.typeKey || 'unknown',\n  date: activity.startTimeLocal,\n  duration_minutes: Math.round((activity.duration || 0) / 60),\n  distance_km: ((activity.distance || 0) / 1000).toFixed(2),\n  avg_heart_rate: activity.averageHR || null,\n  max_heart_rate: activity.maxHR || null,\n  calories: activity.calories || null,\n  avg_pace: activity.averageSpeed ? (1000 / (activity.averageSpeed * 60)).toFixed(2) : null,\n  elevation_gain: activity.elevationGain || null\n}));\n\n// Transform sleep data\nconst transformedSleep = sleepData.map(sleep => {\n  const dto = sleep.dailySleepDTO || {};\n  return {\n    date: dto.calendarDate,\n    total_sleep_hours: ((dto.sleepTimeSeconds || 0) / 3600).toFixed(1),\n    deep_sleep_hours: ((dto.deepSleepSeconds || 0) / 3600).toFixed(1),\n    light_sleep_hours: ((dto.lightSleepSeconds || 0) / 3600).toFixed(1),\n    rem_sleep_hours: ((dto.remSleepSeconds || 0) / 3600).toFixed(1),\n    awake_hours: ((dto.awakeSleepSeconds || 0) / 3600).toFixed(1),\n    sleep_score: dto.sleepScores?.overall?.value || null,\n    avg_hrv: sleep.avgOvernightHrv || null,\n    resting_hr: sleep.restingHeartRate || null,\n    body_battery_change: sleep.bodyBatteryChange || null\n  };\n});\n\n// Transform daily stats\nconst transformedDaily = dailyStats.map(day => ({\n  date: day.calendarDate,\n  steps: day.totalSteps || 0,\n  distance_km: ((day.totalDistanceMeters || 0) / 1000).toFixed(2),\n  active_calories: day.activeKilocalories || 0,\n  resting_hr: day.restingHeartRate || null,\n  max_hr: day.maxHeartRate || null,\n  body_battery_high: day.bodyBatteryHighestValue || null,\n  body_battery_low: day.bodyBatteryLowestValue || null,\n  stress_low_pct: day.stressPercentage?.lowStressPercentage || null,\n  stress_medium_pct: day.stressPercentage?.mediumStressPercentage || null,\n  stress_high_pct: day.stressPercentage?.highStressPercentage || null\n}));\n\n// Calculate aggregates\nconst aggregates = {\n  total_workouts: transformedActivities.length,\n  total_distance_km: transformedActivities.reduce((sum, a) => sum + parseFloat(a.distance_km || 0), 0).toFixed(2),\n  total_duration_hours: (transformedActivities.reduce((sum, a) => sum + (a.duration_minutes || 0), 0) / 60).toFixed(1),\n  total_calories: transformedActivities.reduce((sum, a) => sum + (a.calories || 0), 0),\n  avg_sleep_hours: (transformedSleep.reduce((sum, s) => sum + parseFloat(s.total_sleep_hours || 0), 0) / Math.max(transformedSleep.length, 1)).toFixed(1),\n  avg_sleep_score: Math.round(transformedSleep.reduce((sum, s) => sum + (s.sleep_score || 0), 0) / Math.max(transformedSleep.length, 1)),\n  avg_resting_hr: Math.round(transformedSleep.reduce((sum, s) => sum + (s.resting_hr || 0), 0) / Math.max(transformedSleep.length, 1)),\n  total_steps: transformedDaily.reduce((sum, d) => sum + (d.steps || 0), 0)\n};\n\nreturn {\n  activities: transformedActivities,\n  sleep: transformedSleep,\n  daily: transformedDaily,\n  aggregates,\n  week_start: $node['Calculate Dates'].json.startDate,\n  week_end: $node['Calculate Dates'].json.endDate\n};"
+      },
+      "id": "transform-data",
+      "name": "Transform Garmin Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1650, 300],
+      "notes": "Transforms raw Garmin API responses into clean, structured data for Claude."
+    },
+    {
+      "parameters": {
+        "jsCode": "// Build the prompt for Claude API\nconst data = $input.first().json;\n\n// User profile from environment or defaults\nconst fitnessLevel = process.env.FITNESS_LEVEL || 'intermediate';\nconst fitnessGoals = process.env.FITNESS_GOALS || 'general fitness, endurance';\nconst maxWeeklyHours = process.env.MAX_WEEKLY_HOURS || '8';\n\nconst systemPrompt = `You are an expert fitness coach and data analyst. You specialize in analyzing workout data from Garmin devices and creating personalized training plans.`;\n\nconst userPrompt = `\n# Weekly Workout Review Request\n\n## User Profile\n- Fitness Level: ${fitnessLevel}\n- Goals: ${fitnessGoals}\n- Available Training Time: Up to ${maxWeeklyHours} hours/week\n\n## Data Period\nWeek of ${data.week_start} to ${data.week_end}\n\n## Weekly Summary\n- Total Workouts: ${data.aggregates.total_workouts}\n- Total Distance: ${data.aggregates.total_distance_km} km\n- Total Duration: ${data.aggregates.total_duration_hours} hours\n- Total Calories: ${data.aggregates.total_calories}\n- Total Steps: ${data.aggregates.total_steps}\n- Average Sleep: ${data.aggregates.avg_sleep_hours} hours\n- Average Sleep Score: ${data.aggregates.avg_sleep_score}/100\n- Average Resting HR: ${data.aggregates.avg_resting_hr} bpm\n\n## Detailed Activities\n${data.activities.map((a, i) => `\n### Activity ${i + 1}: ${a.name}\n- Type: ${a.type}\n- Date: ${a.date}\n- Duration: ${a.duration_minutes} minutes\n- Distance: ${a.distance_km} km\n- Average HR: ${a.avg_heart_rate || 'N/A'} bpm\n- Max HR: ${a.max_heart_rate || 'N/A'} bpm\n- Calories: ${a.calories || 'N/A'}\n- Elevation Gain: ${a.elevation_gain || 'N/A'} m\n`).join('\\n')}\n\n## Sleep Data\n${data.sleep.map(s => `\n- ${s.date}: ${s.total_sleep_hours}h total (Deep: ${s.deep_sleep_hours}h, REM: ${s.rem_sleep_hours}h, Light: ${s.light_sleep_hours}h) | Score: ${s.sleep_score || 'N/A'}/100 | HRV: ${s.avg_hrv || 'N/A'} | Body Battery Change: ${s.body_battery_change || 'N/A'}\n`).join('')}\n\n## Daily Metrics\n${data.daily.map(d => `\n- ${d.date}: ${d.steps} steps | ${d.active_calories} cal | BB: ${d.body_battery_low}-${d.body_battery_high} | Stress: Low ${d.stress_low_pct || 'N/A'}%, Med ${d.stress_medium_pct || 'N/A'}%, High ${d.stress_high_pct || 'N/A'}%\n`).join('')}\n\n## Analysis Request\n\nPlease provide:\n\n1. **Weekly Performance Summary** (2-3 paragraphs)\n   - Overall assessment of this week's training\n   - What went well and what needs attention\n   - Key observations about intensity, volume, and consistency\n\n2. **Recovery Analysis**\n   - Sleep quality and quantity assessment\n   - Body battery and stress trends\n   - HRV and resting heart rate insights\n   - Recovery recommendations\n\n3. **Key Metrics Highlights**\n   - Most significant achievements\n   - Areas of concern\n   - Comparison to typical training patterns\n\n4. **Next Week's Training Plan**\n   - Day-by-day workout recommendations\n   - Specific intensity targets (heart rate zones, pace, etc.)\n   - Rest day placement based on recovery data\n   - Progressive overload considerations\n   - Estimated duration for each workout\n\n5. **Specific Recommendations**\n   - Injury prevention tips based on the data\n   - Recovery strategies\n   - Areas to focus on next week\n\nFormat your response in clean markdown with clear sections.\n`;\n\nreturn {\n  systemPrompt,\n  userPrompt,\n  model: 'claude-sonnet-4-20250514',\n  maxTokens: 4000\n};"
+      },
+      "id": "build-claude-prompt",
+      "name": "Build Claude Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1850, 300],
+      "notes": "Creates a comprehensive prompt with all workout data for Claude to analyze."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "anthropicApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "model",
+              "value": "={{ $json.model }}"
+            },
+            {
+              "name": "max_tokens",
+              "value": "={{ $json.maxTokens }}"
+            },
+            {
+              "name": "system",
+              "value": "={{ $json.systemPrompt }}"
+            },
+            {
+              "name": "messages",
+              "value": "={{ [{\"role\": \"user\", \"content\": $json.userPrompt}] }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "call-claude-api",
+      "name": "Call Claude API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2050, 300],
+      "credentials": {},
+      "notes": "Sends data to Claude API for AI-powered analysis and training plan generation."
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract Claude's response and prepare for email\nconst claudeResponse = $input.first().json;\nconst analysis = claudeResponse.content[0].text;\nconst garminData = $node['Transform Garmin Data'].json;\n\n// Convert markdown to HTML (basic conversion)\nconst markdownToHtml = (markdown) => {\n  return markdown\n    .replace(/^### (.*$)/gim, '<h3>$1</h3>')\n    .replace(/^## (.*$)/gim, '<h2>$1</h2>')\n    .replace(/^# (.*$)/gim, '<h1>$1</h1>')\n    .replace(/\\*\\*(.+?)\\*\\*/g, '<strong>$1</strong>')\n    .replace(/\\*(.+?)\\*/g, '<em>$1</em>')\n    .replace(/^- (.+)$/gim, '<li>$1</li>')\n    .replace(/(<li>.*<\\/li>)/s, '<ul>$1</ul>')\n    .replace(/\\n\\n/g, '</p><p>')\n    .replace(/^(.+)$/gim, '<p>$1</p>');\n};\n\nconst htmlContent = markdownToHtml(analysis);\n\nreturn {\n  subject: `📊 Your Weekly Workout Review - Week of ${garminData.week_start}`,\n  htmlBody: htmlContent,\n  plainText: analysis,\n  weekStart: garminData.week_start,\n  weekEnd: garminData.week_end,\n  totalWorkouts: garminData.aggregates.total_workouts\n};"
+      },
+      "id": "format-email",
+      "name": "Format Email Content",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2250, 300],
+      "notes": "Formats Claude's analysis into HTML email format."
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $env.EMAIL_FROM }}",
+        "toEmail": "={{ $env.EMAIL_TO }}",
+        "subject": "={{ $json.subject }}",
+        "emailType": "html",
+        "message": "={{ $json.htmlBody }}",
+        "options": {}
+      },
+      "id": "send-email",
+      "name": "Send Email Report",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [2450, 300],
+      "credentials": {},
+      "notes": "Sends the weekly report via email using SMTP."
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Calculate Dates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate Dates": {
+      "main": [
+        [
+          {
+            "node": "Load Garmin Auth",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Garmin Auth": {
+      "main": [
+        [
+          {
+            "node": "Get User Profile",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get User Profile": {
+      "main": [
+        [
+          {
+            "node": "Fetch Activities",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Split Into Dates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Activities": {
+      "main": [
+        [
+          {
+            "node": "Aggregate All Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Into Dates": {
+      "main": [
+        [
+          {
+            "node": "Fetch Sleep Data",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch Daily Stats",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Sleep Data": {
+      "main": [
+        [
+          {
+            "node": "Aggregate All Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Daily Stats": {
+      "main": [
+        [
+          {
+            "node": "Aggregate All Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate All Data": {
+      "main": [
+        [
+          {
+            "node": "Transform Garmin Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transform Garmin Data": {
+      "main": [
+        [
+          {
+            "node": "Build Claude Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Claude Prompt": {
+      "main": [
+        [
+          {
+            "node": "Call Claude API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Claude API": {
+      "main": [
+        [
+          {
+            "node": "Format Email Content",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Email Content": {
+      "main": [
+        [
+          {
+            "node": "Send Email Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 1,
+  "updatedAt": "2025-10-08T00:00:00.000Z",
+  "versionId": "1"
+}

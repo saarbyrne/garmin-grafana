@@ -1,0 +1,427 @@
+{
+  "name": "SnC Weekly - With Subjective Feedback",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * 0"
+            }
+          ]
+        }
+      },
+      "id": "e3984407-3823-4f4b-9a49-e9b12cd0d2cb",
+      "name": "Schedule: Every Sunday 9AM",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -448,
+        128
+      ],
+      "notes": "Triggers every Sunday at 9:00 AM"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Calculate past 7 days date range\nconst now = new Date();\nconst sevenDaysAgo = new Date(now.getTime() - (7 * 24 * 60 * 60 * 1000));\n\nreturn {\n  startDate: sevenDaysAgo.toISOString().split('T')[0],\n  endDate: now.toISOString().split('T')[0],\n  startTime: sevenDaysAgo.toISOString(),\n  endTime: now.toISOString()\n};"
+      },
+      "id": "4feee9d0-14e4-4bc0-8551-1206133827a5",
+      "name": "Calculate Date Range",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -224,
+        128
+      ],
+      "notes": "Calculates 7-day date range for queries"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://influxdb:8086/query",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "db",
+              "value": "GarminStats"
+            },
+            {
+              "name": "q",
+              "value": "=SELECT * FROM \"ActivitySummary\" WHERE time >= '{{ $node['Calculate Date Range'].json.startTime }}' AND time <= '{{ $node['Calculate Date Range'].json.endTime }}'"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a218f4c7-51c1-449c-b452-21b38b322e65",
+      "name": "Query Activities from InfluxDB",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        0
+      ],
+      "notes": "Fetches activity data from InfluxDB"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://influxdb:8086/query",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "db",
+              "value": "GarminStats"
+            },
+            {
+              "name": "q",
+              "value": "=SELECT * FROM \"SleepSummary\" WHERE time >= '{{ $node['Calculate Date Range'].json.startTime }}' AND time <= '{{ $node['Calculate Date Range'].json.endTime }}'"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b9a036bf-c532-4cb5-a4bf-2123f124606f",
+      "name": "Query Sleep from InfluxDB",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        128
+      ],
+      "notes": "Fetches sleep data from InfluxDB"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://influxdb:8086/query",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "db",
+              "value": "GarminStats"
+            },
+            {
+              "name": "q",
+              "value": "=SELECT * FROM \"DailyStats\" WHERE time >= '{{ $node['Calculate Date Range'].json.startTime }}' AND time <= '{{ $node['Calculate Date Range'].json.endTime }}'"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "32b6640f-db65-450e-bfd4-60ce2365f817",
+      "name": "Query Daily Stats from InfluxDB",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        240
+      ],
+      "notes": "Fetches daily metrics from InfluxDB"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://influxdb:8086/query",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "db",
+              "value": "GarminStats"
+            },
+            {
+              "name": "q",
+              "value": "=SELECT * FROM \"SubjectiveFeedback\" WHERE time >= '{{ $node['Calculate Date Range'].json.startTime }}' AND time <= '{{ $node['Calculate Date Range'].json.endTime }}' ORDER BY time DESC"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "f1234567-89ab-cdef-0123-456789abcdef",
+      "name": "Query Subjective Feedback from InfluxDB",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        360
+      ],
+      "notes": "Fetches subjective feedback notes from user"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Transform InfluxDB data into clean format for Claude\nconst activitiesNode = $node['Query Activities from InfluxDB'];\nconst sleepNode = $node['Query Sleep from InfluxDB'];\nconst dailyNode = $node['Query Daily Stats from InfluxDB'];\nconst subjectiveNode = $node['Query Subjective Feedback from InfluxDB'];\nconst dateRange = $node['Calculate Date Range'].json;\n\n// Helper to parse InfluxDB results\nfunction parseInfluxResults(results) {\n  if (!results || !results.results || !results.results[0] || !results.results[0].series) {\n    return [];\n  }\n  const series = results.results[0].series[0];\n  if (!series || !series.values) return [];\n  \n  const columns = series.columns;\n  return series.values.map(row => {\n    const obj = {};\n    columns.forEach((col, idx) => {\n      obj[col] = row[idx];\n    });\n    return obj;\n  });\n}\n\n// Parse each dataset\nconst activities = parseInfluxResults(activitiesNode.json);\nconst sleep = parseInfluxResults(sleepNode.json);\nconst daily = parseInfluxResults(dailyNode.json);\nconst subjective = parseInfluxResults(subjectiveNode.json);\n\n// Transform activities\nconst transformedActivities = activities.map(a => ({\n  name: a.activityName || 'Activity',\n  type: a.activityType || 'Unknown',\n  date: a.time,\n  duration_minutes: Math.round((a.elapsedDuration || 0) / 60),\n  distance_km: ((a.distance || 0) / 1000).toFixed(2),\n  avg_heart_rate: a.averageHR || null,\n  max_heart_rate: a.maxHR || null,\n  calories: a.calories || null,\n  elevation_gain: a.elevationGain || null\n}));\n\n// Transform sleep\nconst transformedSleep = sleep.map(s => ({\n  date: s.time,\n  total_sleep_hours: ((s.sleepTimeSeconds || 0) / 3600).toFixed(1),\n  deep_sleep_hours: ((s.deepSleepSeconds || 0) / 3600).toFixed(1),\n  light_sleep_hours: ((s.lightSleepSeconds || 0) / 3600).toFixed(1),\n  rem_sleep_hours: ((s.remSleepSeconds || 0) / 3600).toFixed(1),\n  awake_hours: ((s.awakeSleepSeconds || 0) / 3600).toFixed(1),\n  sleep_score: s.sleepScore || null,\n  avg_hrv: s.avgOvernightHrv || null,\n  body_battery_change: s.bodyBatteryChange || null,\n  resting_hr: s.restingHeartRate || null\n}));\n\n// Transform daily stats\nconst transformedDaily = daily.map(d => ({\n  date: d.time,\n  steps: d.totalSteps || 0,\n  distance_km: ((d.totalDistanceMeters || 0) / 1000).toFixed(2),\n  active_calories: d.activeKilocalories || 0,\n  resting_hr: d.restingHeartRate || null,\n  body_battery_high: d.bodyBatteryHighestValue || null,\n  body_battery_low: d.bodyBatteryLowestValue || null,\n  avg_stress: d.avgStressLevel || null\n}));\n\n// Transform subjective feedback\nconst transformedSubjective = subjective.map(s => ({\n  date: s.time,\n  overall_feeling: s.overall_feeling || null,\n  energy_level: s.energy_level || null,\n  fatigue_level: s.fatigue_level || null,\n  soreness_level: s.soreness_level || null,\n  stress_level: s.stress_level || null,\n  motivation: s.motivation || null,\n  sleep_quality_perceived: s.sleep_quality_perceived || null,\n  training_notes: s.training_notes || '',\n  injury_notes: s.injury_notes || '',\n  other_notes: s.other_notes || ''\n}));\n\n// Calculate aggregates\nconst totalDistance = transformedActivities.reduce((sum, a) => sum + parseFloat(a.distance_km || 0), 0);\nconst totalDuration = transformedActivities.reduce((sum, a) => sum + (a.duration_minutes || 0), 0);\nconst totalCalories = transformedActivities.reduce((sum, a) => sum + (a.calories || 0), 0);\nconst totalSleep = transformedSleep.reduce((sum, s) => sum + parseFloat(s.total_sleep_hours || 0), 0);\nconst avgSleepScore = transformedSleep.reduce((sum, s) => sum + (s.sleep_score || 0), 0) / (transformedSleep.length || 1);\nconst avgRestingHr = transformedSleep.reduce((sum, s) => sum + (s.resting_hr || 0), 0) / (transformedSleep.length || 1);\nconst totalSteps = transformedDaily.reduce((sum, d) => sum + (d.steps || 0), 0);\n\nreturn {\n  activities: transformedActivities,\n  sleep: transformedSleep,\n  daily: transformedDaily,\n  subjective: transformedSubjective,\n  aggregates: {\n    total_workouts: transformedActivities.length,\n    total_distance_km: totalDistance.toFixed(2),\n    total_duration_hours: (totalDuration / 60).toFixed(1),\n    total_calories: Math.round(totalCalories),\n    avg_sleep_hours: (totalSleep / (transformedSleep.length || 1)).toFixed(1),\n    avg_sleep_score: Math.round(avgSleepScore),\n    avg_resting_hr: Math.round(avgRestingHr),\n    total_steps: totalSteps\n  },\n  week_start: dateRange.startDate,\n  week_end: dateRange.endDate\n};"
+      },
+      "id": "06903698-acfa-4525-adbb-9ba1a8567221",
+      "name": "Transform InfluxDB Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        304,
+        128
+      ],
+      "notes": "Converts InfluxDB format to clean structured data including subjective notes"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Build Claude prompt from transformed data (including subjective feedback)\nconst data = $input.first().json;\n\nconst systemPrompt = `You are an expert fitness coach analyzing Garmin workout data combined with the athlete's subjective feedback. Your analysis should balance objective metrics with the athlete's reported feelings, recovery state, and personal notes. Provide personalized insights and training recommendations that account for both data and human experience.`;\n\n// Build subjective feedback section\nlet subjectiveSection = '';\nif (data.subjective && data.subjective.length > 0) {\n  subjectiveSection = `\\n## Subjective Feedback from Athlete\\n\\n`;\n  subjectiveSection += data.subjective.map(s => {\n    const date = new Date(s.date).toISOString().split('T')[0];\n    let entry = `### ${date}\\n`;\n    entry += `- Overall Feeling: ${s.overall_feeling}/10\\n`;\n    entry += `- Energy Level: ${s.energy_level}/10\\n`;\n    entry += `- Fatigue Level: ${s.fatigue_level}/10\\n`;\n    entry += `- Soreness: ${s.soreness_level}/10\\n`;\n    entry += `- Stress: ${s.stress_level}/10\\n`;\n    entry += `- Motivation: ${s.motivation}/10\\n`;\n    entry += `- Sleep Quality (Perceived): ${s.sleep_quality_perceived}/10\\n`;\n    \n    if (s.training_notes) {\n      entry += `\\n**Training Notes:** ${s.training_notes}\\n`;\n    }\n    if (s.injury_notes) {\n      entry += `\\n**Injury/Pain Notes:** ${s.injury_notes}\\n`;\n    }\n    if (s.other_notes) {\n      entry += `\\n**Other Notes:** ${s.other_notes}\\n`;\n    }\n    \n    return entry;\n  }).join('\\n');\n} else {\n  subjectiveSection = `\\n## Subjective Feedback from Athlete\\n\\nNo subjective feedback provided this week.\\n`;\n}\n\nconst userPrompt = `# Weekly Workout Analysis\n\n## Period: ${data.week_start} to ${data.week_end}\n\n## Weekly Summary (Objective Data)\n- Workouts: ${data.aggregates.total_workouts}\n- Distance: ${data.aggregates.total_distance_km} km\n- Duration: ${data.aggregates.total_duration_hours} hours\n- Calories: ${data.aggregates.total_calories}\n- Steps: ${data.aggregates.total_steps}\n- Avg Sleep: ${data.aggregates.avg_sleep_hours}h (Score: ${data.aggregates.avg_sleep_score}/100)\n- Avg Resting HR: ${data.aggregates.avg_resting_hr} bpm\n\n## Activities\n${data.activities.length > 0 ? data.activities.map((a, i) => `${i+1}. ${a.name} (${a.type})\n   - Date: ${a.date}\n   - Duration: ${a.duration_minutes} min\n   - Distance: ${a.distance_km} km\n   - Avg HR: ${a.avg_heart_rate || 'N/A'} bpm\n   - Calories: ${a.calories || 'N/A'}`).join('\\n\\n') : 'No activities recorded'}\n\n## Sleep Data\n${data.sleep.length > 0 ? data.sleep.map(s => `- ${s.date}: ${s.total_sleep_hours}h (Deep: ${s.deep_sleep_hours}h, REM: ${s.rem_sleep_hours}h, Light: ${s.light_sleep_hours}h) | Score: ${s.sleep_score}/100`).join('\\n') : 'No sleep data'}\n\n## Daily Metrics\n${data.daily.length > 0 ? data.daily.map(d => `- ${d.date}: ${d.steps} steps, ${d.active_calories} cal, Body Battery: ${d.body_battery_low}-${d.body_battery_high}`).join('\\n') : 'No daily data'}\n${subjectiveSection}\n## Please provide:\n1. **Performance Summary** - Overall weekly assessment combining objective metrics and subjective feedback\n2. **Recovery Analysis** - Sleep quality, readiness, and how the athlete reports feeling\n3. **Training Plan for Next Week** - Specific day-by-day recommendations that account for reported fatigue, injuries, and motivation\n4. **Key Insights** - Notable patterns, concerns, or areas where objective data and subjective feelings align or diverge\n\nIMPORTANT: Pay special attention to any injury notes or high fatigue/soreness ratings. If the athlete reports pain or very high fatigue, prioritize recovery in your recommendations even if objective metrics suggest they could handle more training load.\n\nFormat response in clear markdown sections.`;\n\nreturn {\n  systemPrompt,\n  userPrompt,\n  model: 'claude-sonnet-4-20250514',\n  maxTokens: 4000\n};"
+      },
+      "id": "d70acbb5-cb67-4940-aaf3-fb1eb97d2dc0",
+      "name": "Build Claude Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        464,
+        128
+      ],
+      "notes": "Creates AI analysis prompt including subjective feedback"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Format Claude response as email\nconst input = $input.first().json;\n\n// Extract the analysis text from Claude's response\nconst analysis = input.content && input.content[0] ? input.content[0].text : 'No analysis generated';\n\n// Calculate dates (since we can't easily access Transform node after merge)\nconst now = new Date();\nconst sevenDaysAgo = new Date(now.getTime() - 7*24*60*60*1000);\nconst startDate = sevenDaysAgo.toISOString().split('T')[0];\nconst endDate = now.toISOString().split('T')[0];\n\n// Convert markdown to HTML\nconst htmlContent = analysis\n  .replace(/^### (.*)$/gim, '<h3>$1</h3>')\n  .replace(/^## (.*)$/gim, '<h2>$1</h2>')\n  .replace(/^# (.*)$/gim, '<h1>$1</h1>')\n  .replace(/\\*\\*(.+?)\\*\\*/g, '<strong>$1</strong>')\n  .replace(/\\*(.+?)\\*/g, '<em>$1</em>')\n  .replace(/^- (.+)$/gim, '<li>$1</li>')\n  .replace(/\\n\\n/g, '</p><p>')\n  .replace(/\\n/g, '<br>');\n\nconst styledHtml = `<!DOCTYPE html>\n<html>\n<head>\n  <style>\n    body { \n      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; \n      line-height: 1.6; \n      color: #333; \n    }\n    .container { \n      max-width: 800px; \n      margin: 0 auto; \n      padding: 20px; \n    }\n    h1 { \n      color: #1a73e8; \n      border-bottom: 3px solid #1a73e8; \n      padding-bottom: 10px; \n    }\n    h2 { \n      color: #ea4335; \n      margin-top: 30px; \n    }\n    h3 { \n      color: #34a853; \n    }\n    li { \n      margin: 5px 0; \n    }\n    strong { \n      color: #000; \n    }\n  </style>\n</head>\n<body>\n  <div class=\"container\">\n    <h1>📊 Your Weekly Garmin Review</h1>\n    <p><strong>Period:</strong> ${startDate} to ${endDate}</p>\n    <hr>\n    ${htmlContent}\n    <hr>\n    <p style=\"color: #666; font-size: 12px;\">Generated from your Garmin data + subjective feedback via n8n + Claude AI</p>\n  </div>\n</body>\n</html>`;\n\nreturn {\n  subject: `🏃 Weekly Review: ${startDate} to ${endDate}`,\n  htmlBody: styledHtml,\n  plainText: analysis\n};"
+      },
+      "id": "44ce0513-0373-4239-b863-0631df48b144",
+      "name": "Format Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        912,
+        128
+      ],
+      "notes": "Creates formatted email from analysis"
+    },
+    {
+      "parameters": {
+        "fromEmail": "byrne.saar@gmail.com",
+        "toEmail": "byrne.saar@gmail.com",
+        "subject": "={{ $json.subject }}",
+        "html": "=={{ $json.htmlBody }}",
+        "options": {}
+      },
+      "id": "8b10e594-b3fb-444f-b786-9b447d16d8bd",
+      "name": "Send Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1120,
+        128
+      ],
+      "webhookId": "e53fbd1b-097b-4c71-ad02-c73475235610",
+      "credentials": {
+        "smtp": {
+          "id": "fYMiiyNsqfiTsyUb",
+          "name": "SMTP account"
+        }
+      },
+      "notes": "Sends ONE email with complete report"
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "numberInputs": 4,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        160,
+        112
+      ],
+      "id": "1c703334-609f-41e2-8abf-e2557d011970",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "anthropicApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            },
+            {
+              "name": "content-type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { \"model\": $json.model, \"max_tokens\": $json.maxTokens, \"system\": $json.systemPrompt, \"messages\": [{ \"role\": \"user\", \"content\": $json.userPrompt }] } }}",
+        "options": {}
+      },
+      "id": "421a45d9-9653-4ad6-95ea-b5e5d22bbd37",
+      "name": "Call Claude API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        688,
+        128
+      ],
+      "credentials": {
+        "anthropicApi": {
+          "id": "BcbfrFguxegRNu81",
+          "name": "Anthropic account"
+        }
+      },
+      "notes": "Sends to Claude for AI analysis"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule: Every Sunday 9AM": {
+      "main": [
+        [
+          {
+            "node": "Calculate Date Range",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate Date Range": {
+      "main": [
+        [
+          {
+            "node": "Query Activities from InfluxDB",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Query Sleep from InfluxDB",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Query Daily Stats from InfluxDB",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Query Subjective Feedback from InfluxDB",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query Activities from InfluxDB": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query Sleep from InfluxDB": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Query Daily Stats from InfluxDB": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Query Subjective Feedback from InfluxDB": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 3
+          }
+        ]
+      ]
+    },
+    "Transform InfluxDB Data": {
+      "main": [
+        [
+          {
+            "node": "Build Claude Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Claude Prompt": {
+      "main": [
+        [
+          {
+            "node": "Call Claude API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Claude API": {
+      "main": [
+        [
+          {
+            "node": "Format Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Email": {
+      "main": [
+        [
+          {
+            "node": "Send Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Transform InfluxDB Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "updated-with-subjective-feedback",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}
