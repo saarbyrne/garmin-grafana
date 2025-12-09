@@ -6,8 +6,13 @@
 
 A docker container to fetch data from Garmin servers and store the data in a local influxdb database for appealing visualization with Grafana.
 
-> [!TIP]
-> If you are a **Fitbit user**, please check out the [sister project](https://github.com/arpanghosh8453/fitbit-grafana) made for Fitbit
+
+## What this fork adds
+
+- Builds on the original Grafana-focused project with an agentic workflow: n8n schedules a weekly run, pulls the past week of Garmin data, and sends it to Claude to produce a tailored training summary and plan.
+- Adds subjective feedback capture (simple web UI) so the AI balances how you felt (fatigue, soreness, notes) with objective metrics.
+- Delivers the plan by email for convenience—no need to open dashboards to get the outcome.
+- Keeps everything self-hosted: data in your InfluxDB, visualisation in Grafana, orchestration via Docker.
 
 ## Table of contents
 
