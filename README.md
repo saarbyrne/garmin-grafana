@@ -1,8 +1,4 @@
-<p align="center">
-<img src="https://i.imgur.com/PYsbwqj.png" width="450" height="164" align="center">
-</p>
-
-# Garmin Grafana
+# Garmin Grafana n8n Email plan
 
 A docker container to fetch data from Garmin servers and store the data in a local influxdb database for appealing visualization with Grafana.
 
